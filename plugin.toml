@@ -1,26 +1,51 @@
 id = "ruyimg.codeglance-pro"
 name = "CodeGlance Pro"
-version = "0.1.0"
-description = "CodeGlance Pro-style editor minimap for OpenIDEA: syntax and semantic code overview, docked hover code lens with common-indent trimming, region comments, folding and soft-wrap sync, VCS change gutter, diagnostics markers, and quick toggles."
+version = "0.2.0"
+description = "CodeGlance Pro-style editor minimap for OpenIDEA with syntax overview, floating wide Hover Code Lens, region markers, folding/soft-wrap sync, VCS/problem markers, and quick toggles."
+description-file = "DESCRIPTION.md"
 authors = ["ruyimg"]
 homepage = "https://github.com/RuyimgByCN/openidea-codeglance-pro"
 license = "Apache-2.0"
-change-notes = "0.1.0 — initial release: syntax/semantic minimap, docked hover code lens, region comment markers, Clean Mode & monochrome/accent palettes, folding and soft-wrap sync, VCS/problem/selection markers, and quick toggles."
+change-notes = "0.2.0 — API 1.21 upgrade: wide floating Hover Code Lens overlay, status bar quick-toggle menu, native Settings controls (segmented/slider/color/when), capability reasons, and localized docs."
+change-notes-file = "CHANGELOG.md"
 categories = ["tools"]
-engines.openidea = "^1.14"
+engines.openidea = "^1.21"
 wasm = "dist/plugin.wasm"
 icon = "icons/icon.svg"
 icon-dark = "icons/icon_dark.svg"
-activation = ["on-view:minimap", "on-command:*", "on-event:settings-changed", "on-startup-finished"]
+activation = ["on-view:minimap", "on-view:hover-lens", "on-command:*", "on-event:settings-changed", "on-startup-finished"]
 
 [capabilities]
 required = ["editor.read", "storage", "events"]
+
+[capabilities.reasons]
+"editor.read" = "Reads the active editor's text, syntax/semantic highlights, folds, soft-wrap layout, problems, selections, and VCS changes to render the minimap and Hover Code Lens."
+"storage" = "Persists quick-toggle overrides (minimap visibility, Clean Mode, Hover Code Lens) across IDE sessions."
+"events" = "Listens for Settings changes to update the minimap configuration live without restarting."
 
 [[contributes.editorPanels]]
 id = "minimap"
 web = "web/index.html"
 width = 120
 when = "!plugin.ruyimg.codeglance-pro.hidden"
+
+[[contributes.overlays]]
+id = "hover-lens"
+web = "web/lens.html"
+width = 520
+height = 220
+anchor = "top-right"
+interactive = false
+when = "plugin.ruyimg.codeglance-pro.lensVisible"
+
+[[contributes.statusBar]]
+id = "codeglance-status"
+icon = "icons/icon.svg"
+iconDark = "icons/icon_dark.svg"
+tooltip = "CodeGlance Pro — Minimap quick toggles"
+command = "toggle"
+align = "right"
+priority = 80
 
 [[contributes.commands]]
 id = "toggle"
@@ -35,6 +60,11 @@ category = "CodeGlance Pro"
 [[contributes.commands]]
 id = "toggle-hover-lens"
 title = "CodeGlance Pro: Toggle Hover Code Lens"
+category = "CodeGlance Pro"
+
+[[contributes.commands]]
+id = "open-settings"
+title = "CodeGlance Pro: Open Settings"
 category = "CodeGlance Pro"
 
 [contributes.settings]

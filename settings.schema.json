@@ -10,7 +10,13 @@
       "type": "string",
       "title": "Pixels per line",
       "description": "Height of each logical/visual line row in the minimap (2, 3, or 4 px).",
+      "presentation": "segmented",
       "enum": ["2", "3", "4"],
+      "enumOptions": [
+        { "value": "2", "label": "2 px", "description": "Compact dense overview" },
+        { "value": "3", "label": "3 px", "description": "Balanced default density" },
+        { "value": "4", "label": "4 px", "description": "Tall easy-to-read blocks" }
+      ],
       "default": "3"
     },
     "cleanMode": {
@@ -23,27 +29,71 @@
       "type": "string",
       "title": "Color mode",
       "description": "Color tokens from editor syntax/semantic highlighting, a muted neutral tint, or the IDE accent color.",
+      "presentation": "segmented",
       "enum": ["syntax", "monochrome", "accent"],
+      "enumOptions": [
+        { "value": "syntax", "label": "Syntax", "description": "Use editor syntax and semantic colors" },
+        { "value": "monochrome", "label": "Mono", "description": "Muted neutral tint" },
+        { "value": "accent", "label": "Accent", "description": "Follow the IDE accent color" }
+      ],
       "default": "syntax"
     },
     "viewportStyle": {
       "type": "string",
       "title": "Viewport indicator style",
       "description": "How the currently visible editor region is framed inside the minimap.",
+      "presentation": "segmented",
       "enum": ["shaded", "outline", "minimal"],
+      "enumOptions": [
+        { "value": "shaded", "label": "Shaded", "description": "Tinted fill with border" },
+        { "value": "outline", "label": "Outline", "description": "Crisp border frame only" },
+        { "value": "minimal", "label": "Minimal", "description": "Edge rails only" }
+      ],
       "default": "shaded"
+    },
+    "useCustomViewportColor": {
+      "type": "boolean",
+      "title": "Custom viewport indicator color",
+      "description": "Override the IDE accent color for the minimap viewport frame.",
+      "default": false
+    },
+    "viewportColor": {
+      "type": "string",
+      "title": "Viewport indicator color",
+      "description": "Custom color (#rrggbb) for the minimap viewport frame.",
+      "presentation": "color",
+      "default": "#3574f0",
+      "when": { "key": "useCustomViewportColor", "equals": true }
     },
     "showHoverLens": {
       "type": "boolean",
       "title": "Show hover code lens",
-      "description": "Show a docked, common-indent-trimmed code preview when hovering over the minimap.",
+      "description": "Show a common-indent-trimmed code preview when hovering over the minimap.",
       "default": true
+    },
+    "hoverLensStyle": {
+      "type": "string",
+      "title": "Hover code lens style",
+      "description": "Display Hover Code Lens as a wide floating workbench overlay or docked inside the minimap.",
+      "presentation": "segmented",
+      "enum": ["overlay", "docked"],
+      "enumOptions": [
+        { "value": "overlay", "label": "Floating Overlay", "description": "Wide syntax-highlighted lens floating over the workbench" },
+        { "value": "docked", "label": "Docked", "description": "Compact preview docked inside the minimap strip" }
+      ],
+      "default": "overlay",
+      "when": { "key": "showHoverLens", "equals": true }
     },
     "hoverLensLines": {
       "type": "integer",
       "title": "Hover code lens lines",
       "description": "Number of lines shown inside the hover code lens preview (5–21).",
-      "default": 9
+      "presentation": "slider",
+      "minimum": 5,
+      "maximum": 21,
+      "step": 2,
+      "default": 9,
+      "when": { "key": "showHoverLens", "equals": true }
     },
     "showVcsChanges": {
       "type": "boolean",
@@ -73,12 +123,18 @@
       "type": "integer",
       "title": "Auto-hide for short files (lines)",
       "description": "Hide minimap rendering when a file has fewer than this many lines (0 disables auto-hide).",
+      "minimum": 0,
+      "maximum": 10000,
+      "step": 10,
       "default": 0
     },
     "maxLines": {
       "type": "integer",
       "title": "Max lines to render",
       "description": "Skip per-line token drawing in very large files above this line count while keeping viewport, problems, and VCS bars active.",
+      "minimum": 1000,
+      "maximum": 500000,
+      "step": 1000,
       "default": 50000
     }
   }

@@ -1,17 +1,25 @@
 //! CodeGlance Pro for OpenIDEA: manages minimap configuration, quick-toggle
-//! commands, `when` context state, and configuration syncing with the
-//! `minimap` editor panel web page.
+//! commands, `when` context state, status bar quick menu, floating Hover Code
+//! Lens overlay routing, and configuration syncing with the `minimap` editor
+//! panel web page.
 
 use openidea_plugin::host::{self, storage};
 use openidea_plugin::views::{View, ViewEvent, Viewport, Views};
-use openidea_plugin::{Context, Error, Event, EventKind, Invocation, Plugin, register_plugin};
+use openidea_plugin::{
+    Context, Error, Event, EventKind, Invocation, Plugin, StatusItem, StatusMenuEntry,
+    register_plugin,
+};
 use serde::Serialize;
 use serde_json::Value;
 
 pub const VIEW: &str = "minimap";
+pub const OVERLAY_LENS: &str = "hover-lens";
+pub const STATUS_ITEM: &str = "codeglance-status";
 const OVERRIDE_HIDDEN: &str = "override:hidden";
 const OVERRIDE_CLEAN_MODE: &str = "override:cleanMode";
 const OVERRIDE_HOVER_LENS: &str = "override:showHoverLens";
+const CTX_HIDDEN: &str = "hidden";
+const CTX_LENS_VISIBLE: &str = "lensVisible";
 
 /// Normalized plugin configuration sent to the editor panel web view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -22,7 +30,10 @@ pub struct MinimapConfig {
     pub clean_mode: bool,
     pub render_mode: String,
     pub viewport_style: String,
+    pub use_custom_viewport_color: bool,
+    pub viewport_color: String,
     pub show_hover_lens: bool,
+    pub hover_lens_style: String,
     pub hover_lens_lines: u32,
     pub show_vcs_changes: bool,
     pub show_problems: bool,
@@ -40,7 +51,10 @@ impl Default for MinimapConfig {
             clean_mode: true,
             render_mode: "syntax".into(),
             viewport_style: "shaded".into(),
+            use_custom_viewport_color: false,
+            viewport_color: "#3574f0".into(),
             show_hover_lens: true,
+            hover_lens_style: "overlay".into(),
             hover_lens_lines: 9,
             show_vcs_changes: true,
             show_problems: true,
@@ -75,6 +89,16 @@ fn setting_u32(key: &str, min: u32, max: u32, default: u32) -> u32 {
     }
 }
 
+fn valid_hex_color(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = trimmed.strip_prefix('#')?;
+    if (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(format!("#{hex}"))
+    } else {
+        None
+    }
+}
+
 impl MinimapConfig {
     /// Loads effective configuration by combining plugin settings and quick-toggle overrides.
     pub fn load() -> Self {
@@ -85,6 +109,10 @@ impl MinimapConfig {
             .unwrap_or_else(|| host::setting_bool("cleanMode").unwrap_or(d.clean_mode));
         let show_hover_lens = storage_bool(OVERRIDE_HOVER_LENS)
             .unwrap_or_else(|| host::setting_bool("showHoverLens").unwrap_or(d.show_hover_lens));
+        let viewport_color = host::setting_string("viewportColor")
+            .as_deref()
+            .and_then(valid_hex_color)
+            .unwrap_or(d.viewport_color);
         Self {
             enabled,
             pixels_per_line: setting_u32("pixelsPerLine", 2, 4, d.pixels_per_line),
@@ -99,7 +127,15 @@ impl MinimapConfig {
                 &["shaded", "outline", "minimal"],
                 &d.viewport_style,
             ),
+            use_custom_viewport_color: host::setting_bool("useCustomViewportColor")
+                .unwrap_or(d.use_custom_viewport_color),
+            viewport_color,
             show_hover_lens,
+            hover_lens_style: setting_enum(
+                "hoverLensStyle",
+                &["overlay", "docked"],
+                &d.hover_lens_style,
+            ),
             hover_lens_lines: setting_u32("hoverLensLines", 5, 21, d.hover_lens_lines),
             show_vcs_changes: host::setting_bool("showVcsChanges").unwrap_or(d.show_vcs_changes),
             show_problems: host::setting_bool("showProblems").unwrap_or(d.show_problems),
@@ -117,14 +153,65 @@ impl MinimapConfig {
     }
 }
 
+fn refresh_status_menu(config: &MinimapConfig) {
+    let tooltip = format!(
+        "CodeGlance Pro — Minimap: {}, Clean Mode: {}, Hover Lens: {}",
+        if config.enabled { "On" } else { "Hidden" },
+        if config.clean_mode { "On" } else { "Off" },
+        if config.show_hover_lens {
+            config.hover_lens_style.as_str()
+        } else {
+            "Off"
+        }
+    );
+    let item = StatusItem {
+        text: String::new(),
+        tooltip: Some(tooltip),
+        command: Some("toggle".into()),
+    };
+    let entries = vec![
+        StatusMenuEntry::action(
+            if config.enabled {
+                "Hide Minimap"
+            } else {
+                "Show Minimap"
+            },
+            "toggle",
+        ),
+        StatusMenuEntry::action(
+            if config.clean_mode {
+                "Disable Clean Mode"
+            } else {
+                "Enable Clean Mode"
+            },
+            "toggle-clean",
+        ),
+        StatusMenuEntry::action(
+            if config.show_hover_lens {
+                "Disable Hover Code Lens"
+            } else {
+                "Enable Hover Code Lens"
+            },
+            "toggle-hover-lens",
+        ),
+        StatusMenuEntry::Separator,
+        StatusMenuEntry::action("Open CodeGlance Pro Settings…", "open-settings"),
+    ];
+    let _ = host::set_status_item_menu(STATUS_ITEM, &item, &entries);
+}
+
 fn sync_context_and_broadcast() -> MinimapConfig {
     let config = MinimapConfig::load();
-    let _ = host::set_context("hidden", !config.enabled);
+    let _ = host::set_context(CTX_HIDDEN, !config.enabled);
+    if !config.enabled || !config.show_hover_lens || config.hover_lens_style != "overlay" {
+        let _ = host::set_context(CTX_LENS_VISIBLE, false);
+    }
     if let Ok(payload) =
         serde_json::to_string(&serde_json::json!({ "op": "config", "config": config }))
     {
         let _ = host::post_view_message(VIEW, &payload);
     }
+    refresh_status_menu(&config);
     config
 }
 
@@ -187,6 +274,10 @@ impl CodeGlancePro {
                     "CodeGlance Pro: Hover Code Lens off".into()
                 }))
             }
+            "open-settings" => {
+                host::open_settings(None)?;
+                Ok(None)
+            }
             _ => Err(Error::NotFound(format!("command {id}"))),
         }
     }
@@ -195,6 +286,7 @@ impl CodeGlancePro {
 impl Plugin for CodeGlancePro {
     fn activate(&mut self, _ctx: &Context) -> Result<(), Error> {
         let _ = host::subscribe(EventKind::SettingsChanged);
+        let _ = host::set_context(CTX_LENS_VISIBLE, false);
         sync_context_and_broadcast();
         Ok(())
     }
@@ -227,16 +319,19 @@ impl Views for CodeGlancePro {
         _viewport: Option<Viewport>,
         _ctx: &Invocation,
     ) -> Result<View, Error> {
-        if view != VIEW {
-            return Err(Error::NotFound(view.into()));
+        match view {
+            VIEW => Ok(View::message(
+                "CodeGlance Pro minimap renders inside its editor panel page.",
+            )),
+            OVERLAY_LENS => Ok(View::message(
+                "CodeGlance Pro Hover Code Lens renders inside its overlay page.",
+            )),
+            _ => Err(Error::NotFound(view.into())),
         }
-        Ok(View::message(
-            "CodeGlance Pro minimap renders inside its editor panel page.",
-        ))
     }
 
     fn handle(&mut self, view: &str, event: ViewEvent, _ctx: &Invocation) -> Result<(), Error> {
-        if view != VIEW {
+        if view != VIEW && view != OVERLAY_LENS {
             return Err(Error::NotFound(view.into()));
         }
         let ViewEvent::Message(raw) = event else {
@@ -250,8 +345,17 @@ impl Views for CodeGlancePro {
                 sync_context_and_broadcast();
                 Ok(())
             }
-            Some(op @ ("toggle" | "toggle-clean" | "toggle-hover-lens")) => {
+            Some(op @ ("toggle" | "toggle-clean" | "toggle-hover-lens" | "open-settings")) => {
                 self.dispatch(op)?;
+                Ok(())
+            }
+            Some("lens-show") => {
+                let _ = host::set_context(CTX_LENS_VISIBLE, true);
+                let _ = host::post_view_message(OVERLAY_LENS, &raw);
+                Ok(())
+            }
+            Some("lens-hide") => {
+                let _ = host::set_context(CTX_LENS_VISIBLE, false);
                 Ok(())
             }
             _ => Ok(()),
@@ -279,6 +383,9 @@ mod tests {
         host.set_setting("hoverLensLines", "1");
         host.set_setting("renderMode", "\"invalid\"");
         host.set_setting("viewportStyle", "\"outline\"");
+        host.set_setting("hoverLensStyle", "\"docked\"");
+        host.set_setting("useCustomViewportColor", "true");
+        host.set_setting("viewportColor", "\"#ff5500\"");
         host.set_setting("autoHideShortFiles", "999999");
         host.set_setting("maxLines", "50");
 
@@ -287,8 +394,18 @@ mod tests {
         assert_eq!(cfg.hover_lens_lines, 5);
         assert_eq!(cfg.render_mode, "syntax");
         assert_eq!(cfg.viewport_style, "outline");
+        assert_eq!(cfg.hover_lens_style, "docked");
+        assert!(cfg.use_custom_viewport_color);
+        assert_eq!(cfg.viewport_color, "#ff5500");
         assert_eq!(cfg.auto_hide_short_files, 10_000);
         assert_eq!(cfg.max_lines, 1_000);
+    }
+
+    #[test]
+    fn invalid_viewport_color_falls_back_to_default() {
+        let host = install_host();
+        host.set_setting("viewportColor", "\"not-a-color\"");
+        assert_eq!(MinimapConfig::load().viewport_color, "#3574f0");
     }
 
     #[test]
@@ -299,7 +416,11 @@ mod tests {
             .activate(&host.context("ruyimg.codeglance-pro"))
             .unwrap();
         assert_eq!(
-            host.context_keys().get("hidden"),
+            host.context_keys().get(CTX_HIDDEN),
+            Some(&openidea_plugin::ContextValue::Flag(false))
+        );
+        assert_eq!(
+            host.context_keys().get(CTX_LENS_VISIBLE),
             Some(&openidea_plugin::ContextValue::Flag(false))
         );
 
@@ -308,7 +429,7 @@ mod tests {
             .unwrap();
         assert_eq!(msg.as_deref(), Some("CodeGlance Pro: Minimap hidden"));
         assert_eq!(
-            host.context_keys().get("hidden"),
+            host.context_keys().get(CTX_HIDDEN),
             Some(&openidea_plugin::ContextValue::Flag(true))
         );
 
@@ -332,6 +453,45 @@ mod tests {
     }
 
     #[test]
+    fn lens_overlay_messages_toggle_context_and_forward_payload() {
+        let host = install_host();
+        let mut plugin = CodeGlancePro;
+        plugin
+            .activate(&host.context("ruyimg.codeglance-pro"))
+            .unwrap();
+
+        let payload = r##"{"op":"lens-show","focusLine":42,"anchor":"top-right","items":[]}"##;
+        plugin
+            .handle(
+                VIEW,
+                ViewEvent::Message(payload.into()),
+                &host.invocation(),
+            )
+            .unwrap();
+        assert_eq!(
+            host.context_keys().get(CTX_LENS_VISIBLE),
+            Some(&openidea_plugin::ContextValue::Flag(true))
+        );
+        assert!(
+            host.view_messages()
+                .iter()
+                .any(|(view, msg)| view == OVERLAY_LENS && msg == payload)
+        );
+
+        plugin
+            .handle(
+                VIEW,
+                ViewEvent::Message(r#"{"op":"lens-hide"}"#.into()),
+                &host.invocation(),
+            )
+            .unwrap();
+        assert_eq!(
+            host.context_keys().get(CTX_LENS_VISIBLE),
+            Some(&openidea_plugin::ContextValue::Flag(false))
+        );
+    }
+
+    #[test]
     fn settings_changed_clears_matching_override_and_ready_syncs_config() {
         let host = install_host();
         let mut plugin = CodeGlancePro;
@@ -350,7 +510,7 @@ mod tests {
         );
         assert!(MinimapConfig::load().enabled);
         assert_eq!(
-            host.context_keys().get("hidden"),
+            host.context_keys().get(CTX_HIDDEN),
             Some(&openidea_plugin::ContextValue::Flag(false))
         );
 

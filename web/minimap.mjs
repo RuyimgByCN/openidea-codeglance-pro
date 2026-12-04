@@ -15,6 +15,7 @@ const lensHeaderEl = document.getElementById("lens-header");
 const lensLinesEl = document.getElementById("lens-lines");
 const cleanBtn = document.getElementById("btn-clean");
 const lensBtn = document.getElementById("btn-lens");
+const settingsBtn = document.getElementById("btn-settings");
 
 const CHUNK = 2000;
 const HOVER_DELAY_MS = 110;
@@ -34,7 +35,10 @@ let config = {
   cleanMode: true,
   renderMode: "syntax",
   viewportStyle: "shaded",
+  useCustomViewportColor: false,
+  viewportColor: "#3574f0",
   showHoverLens: true,
+  hoverLensStyle: "overlay",
   hoverLensLines: 9,
   showVcsChanges: true,
   showProblems: true,
@@ -65,6 +69,7 @@ let pointerY = null;
 let hovering = false;
 let lensTimer = 0;
 let activeLensLine = null;
+let overlayLensVisible = false;
 let pointerInBounds = false;
 
 const cssVar = (name, fallback = "") =>
@@ -115,6 +120,10 @@ function hideLens() {
   lensTimer = 0;
   activeLensLine = null;
   lensEl.hidden = true;
+  if (overlayLensVisible && window.openidea && window.openidea.postMessage) {
+    overlayLensVisible = false;
+    window.openidea.postMessage(JSON.stringify({ op: "lens-hide" }));
+  }
 }
 
 function scheduleLens(y) {
@@ -132,7 +141,7 @@ function scheduleLens(y) {
     hideLens();
     return;
   }
-  if (!lensEl.hidden) {
+  if (!lensEl.hidden || overlayLensVisible) {
     renderLens(line, y);
     return;
   }
@@ -184,6 +193,35 @@ function renderLens(focusLine, y) {
     if (!colors.has(item.line) && item.line < config.maxLines) missingHighlight.push(item.line);
   }
   if (missingHighlight.length) void loadHighlights(missingHighlight[0], missingHighlight[missingHighlight.length - 1] + 1);
+
+  if (config.hoverLensStyle === "overlay" && window.openidea && window.openidea.postMessage) {
+    lensEl.hidden = true;
+    overlayLensVisible = true;
+    const fileName = target && target.path ? String(target.path).split(/[\\/]/).pop() : "";
+    const payload = {
+      op: "lens-show",
+      fileName,
+      focusLine: slice.focusLine,
+      regionLabel: slice.regionLabel || "",
+      anchor: dockTop ? "top-right" : "bottom-right",
+      renderMode: config.renderMode,
+      items: slice.items.map((item) => ({
+        line: item.line,
+        text: item.text,
+        trim: item.trim,
+        isFocus: item.isFocus,
+        spans: colors.get(item.line) || [],
+      })),
+    };
+    window.openidea.postMessage(JSON.stringify(payload));
+    redraw();
+    return;
+  }
+
+  if (overlayLensVisible && window.openidea && window.openidea.postMessage) {
+    overlayLensVisible = false;
+    window.openidea.postMessage(JSON.stringify({ op: "lens-hide" }));
+  }
 
   lensLinesEl.textContent = "";
   for (const item of slice.items) {
@@ -436,24 +474,28 @@ function draw() {
   }
 
   // 7. Viewport frame indicator.
+  const vpColor =
+    config.useCustomViewportColor && /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(config.viewportColor || "")
+      ? config.viewportColor
+      : accent;
   const activeAlpha = drag ? 0.2 : hovering ? 0.12 : 0.07;
   const strokeAlpha = drag ? 0.92 : hovering ? 0.65 : 0.42;
   if (config.viewportStyle === "shaded") {
-    ctx.fillStyle = accent;
+    ctx.fillStyle = vpColor;
     ctx.globalAlpha = activeAlpha;
     ctx.fillRect(0, top, W, height);
-    ctx.strokeStyle = accent;
+    ctx.strokeStyle = vpColor;
     ctx.globalAlpha = strokeAlpha;
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, top + 0.5, W - 1, height - 1);
   } else if (config.viewportStyle === "outline") {
-    ctx.strokeStyle = accent;
+    ctx.strokeStyle = vpColor;
     ctx.globalAlpha = strokeAlpha;
     ctx.lineWidth = 1.25;
     ctx.strokeRect(0.625, top + 0.625, W - 1.25, height - 1.25);
   } else {
     // Minimal: crisp edge rails only.
-    ctx.fillStyle = accent;
+    ctx.fillStyle = vpColor;
     ctx.globalAlpha = strokeAlpha;
     ctx.fillRect(0, top, 2, height);
     ctx.fillRect(W - 2, top, 2, height);
@@ -487,7 +529,7 @@ async function loadHighlights(fromLine, toLine) {
   }
   if (target && target.version === version) {
     redraw();
-    if (!lensEl.hidden && activeLensLine !== null && pointerY !== null) {
+    if ((!lensEl.hidden || overlayLensVisible) && activeLensLine !== null && pointerY !== null) {
       renderLens(activeLensLine, pointerY);
     }
   }
@@ -701,6 +743,12 @@ function wireEvents() {
     e.stopPropagation();
     window.openidea.postMessage(JSON.stringify({ op: "toggle-hover-lens" }));
   });
+  if (settingsBtn) {
+    settingsBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.openidea.postMessage(JSON.stringify({ op: "open-settings" }));
+    });
+  }
 }
 
 updateHudButtons();
