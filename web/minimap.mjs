@@ -671,6 +671,13 @@ function wireEvents() {
         const msg = JSON.parse(raw);
         if (msg && msg.op === "config" && msg.config) {
           config = { ...config, ...msg.config };
+          if (Array.isArray(msg.visibleLines) && msg.visibleLines.length === 2 && view) {
+            view = {
+              ...view,
+              firstLine: Number(msg.visibleLines[0]) || 0,
+              lastLine: Number(msg.visibleLines[1]) || 0,
+            };
+          }
           updateHudButtons();
           if (!config.showHoverLens) hideLens();
           redraw();

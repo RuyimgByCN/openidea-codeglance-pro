@@ -1,12 +1,12 @@
 id = "ruyimg.codeglance-pro"
 name = "CodeGlance Pro"
-version = "0.2.0"
+version = "0.2.1"
 description = "CodeGlance Pro-style editor minimap for OpenIDEA with syntax overview, floating wide Hover Code Lens, region markers, folding/soft-wrap sync, VCS/problem markers, and quick toggles."
 description-file = "DESCRIPTION.md"
 authors = ["ruyimg"]
 homepage = "https://github.com/RuyimgByCN/openidea-codeglance-pro"
 license = "Apache-2.0"
-change-notes = "0.2.0 — API 1.21 upgrade: wide floating Hover Code Lens overlay, status bar quick-toggle menu, native Settings controls (segmented/slider/color/when), capability reasons, and localized docs."
+change-notes = "0.2.1 — Built for OpenIDEA v0.1.58 (API 1.21): synchronizes exact host editor visible line bounds (`editor.visible_lines`) with the minimap viewport frame."
 change-notes-file = "CHANGELOG.md"
 categories = ["tools"]
 engines.openidea = "^1.21"

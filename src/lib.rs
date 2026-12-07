@@ -200,19 +200,28 @@ fn refresh_status_menu(config: &MinimapConfig) {
     let _ = host::set_status_item_menu(STATUS_ITEM, &item, &entries);
 }
 
-fn sync_context_and_broadcast() -> MinimapConfig {
+fn sync_context_and_broadcast_for(editor: Option<openidea_plugin::TextEditor>) -> MinimapConfig {
     let config = MinimapConfig::load();
     let _ = host::set_context(CTX_HIDDEN, !config.enabled);
     if !config.enabled || !config.show_hover_lens || config.hover_lens_style != "overlay" {
         let _ = host::set_context(CTX_LENS_VISIBLE, false);
     }
-    if let Ok(payload) =
-        serde_json::to_string(&serde_json::json!({ "op": "config", "config": config }))
-    {
-        let _ = host::post_view_message(VIEW, &payload);
+    let visible_lines = editor
+        .and_then(|ed| ed.visible_lines().ok().flatten())
+        .map(|(first, last)| [first, last]);
+    let mut payload = serde_json::json!({ "op": "config", "config": config });
+    if let Some(range) = visible_lines {
+        payload["visibleLines"] = serde_json::json!(range);
+    }
+    if let Ok(raw) = serde_json::to_string(&payload) {
+        let _ = host::post_view_message(VIEW, &raw);
     }
     refresh_status_menu(&config);
     config
+}
+
+fn sync_context_and_broadcast() -> MinimapConfig {
+    sync_context_and_broadcast_for(None)
 }
 
 fn toggle_override(storage_key: &str, current: bool, invert_stored: bool) -> Result<(), Error> {
@@ -330,7 +339,7 @@ impl Views for CodeGlancePro {
         }
     }
 
-    fn handle(&mut self, view: &str, event: ViewEvent, _ctx: &Invocation) -> Result<(), Error> {
+    fn handle(&mut self, view: &str, event: ViewEvent, ctx: &Invocation) -> Result<(), Error> {
         if view != VIEW && view != OVERLAY_LENS {
             return Err(Error::NotFound(view.into()));
         }
@@ -342,7 +351,7 @@ impl Views for CodeGlancePro {
         };
         match payload.get("op").and_then(Value::as_str) {
             Some("ready") => {
-                sync_context_and_broadcast();
+                sync_context_and_broadcast_for(ctx.editor());
                 Ok(())
             }
             Some(op @ ("toggle" | "toggle-clean" | "toggle-hover-lens" | "open-settings")) => {
@@ -523,5 +532,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(host.view_messages().len(), before + 1);
+    }
+
+    #[test]
+    fn ready_forwards_visible_lines_when_editor_present() {
+        let host = install_host();
+        host.open_editor("/proj/src/lib.rs", "rust", "line1\nline2\nline3\nline4\n", &[]);
+        let mut plugin = CodeGlancePro;
+        plugin
+            .handle(
+                VIEW,
+                ViewEvent::Message(r#"{"op":"ready"}"#.into()),
+                &host.invocation(),
+            )
+            .unwrap();
+        let last = host.view_messages().last().unwrap().1.clone();
+        assert!(last.contains(r#""op":"config""#));
     }
 }

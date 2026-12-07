@@ -1,3 +1,7 @@
+## 0.2.1
+- Build against OpenIDEA `v0.1.58` (`engines.openidea = "^1.21"`).
+- Synchronize exact editor visible line bounds (`editor.visible_lines()`) into the minimap viewport frame.
+
 ## 0.2.0
 - Upgrade to OpenIDEA Plugin API 1.21 (`engines.openidea = "^1.21"`).
 - Add wide floating **Hover Code Lens** overlay (`[[contributes.overlays]]`) with dynamic height/anchor placement (`hoverLensStyle = "overlay" | "docked"`).

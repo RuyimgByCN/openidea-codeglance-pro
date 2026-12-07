@@ -1,3 +1,7 @@
+## 0.2.1
+- 基于 OpenIDEA `v0.1.58`（`engines.openidea = "^1.21"`）构建。
+- 接入 `editor.visible_lines()`，将编辑器精确可见行范围实时同步至缩略图视口指示框。
+
 ## 0.2.0
 - 升级至 OpenIDEA Plugin API 1.21（`engines.openidea = "^1.21"`）。
 - 新增宽屏悬浮 **Hover Code Lens**（基于 `[[contributes.overlays]]`），悬停时自动切换右上/右下锚点并自适应高度（支持切回 `docked` 内嵌模式）。
