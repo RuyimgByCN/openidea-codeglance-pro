@@ -1,3 +1,6 @@
+## 0.2.2
+- Align minimap overlay controls and Hover Code Lens line numbers with OpenIDEA `#9865` CSS tokens (`--openidea-bg-elevated` on `.hud-btn`, `--openidea-fg-faint` on `.lens-ln`).
+
 ## 0.2.1
 - Build against OpenIDEA `v0.1.58` (`engines.openidea = "^1.21"`).
 - Synchronize exact editor visible line bounds (`editor.visible_lines()`) into the minimap viewport frame.

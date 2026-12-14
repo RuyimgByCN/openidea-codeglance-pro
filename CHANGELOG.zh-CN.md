@@ -1,3 +1,6 @@
+## 0.2.2
+- 适配 OpenIDEA `#9865` 控件主题令牌（`.hud-btn` 保留 `--openidea-bg-elevated` 不透明背景，`.lens-ln` 接入 `--openidea-fg-faint`）。
+
 ## 0.2.1
 - 基于 OpenIDEA `v0.1.58`（`engines.openidea = "^1.21"`）构建。
 - 接入 `editor.visible_lines()`，将编辑器精确可见行范围实时同步至缩略图视口指示框。

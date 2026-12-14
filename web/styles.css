@@ -28,7 +28,7 @@ body {
   padding: 8px;
   text-align: center;
   font-size: 10px;
-  color: var(--openidea-fg-muted, #868a91);
+  color: var(--openidea-fg-faint, var(--openidea-fg-muted, #868a91));
   pointer-events: none;
 }
 
@@ -58,8 +58,8 @@ body:hover .hud,
   width: 17px;
   height: 17px;
   padding: 0;
-  border-radius: 3px;
-  border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.35));
+  border-radius: var(--openidea-radius-toolbar-button, 3px);
+  border: 1px solid var(--openidea-border-button, var(--openidea-border, rgba(128, 128, 128, 0.35)));
   background: var(--openidea-bg-elevated, rgba(43, 45, 48, 0.92));
   color: var(--openidea-fg-muted, #868a91);
   font-family: var(--openidea-font-ui, system-ui, sans-serif);
@@ -70,7 +70,7 @@ body:hover .hud,
 }
 
 .hud-btn:hover {
-  background: var(--openidea-bg-hover, rgba(78, 81, 87, 0.9));
+  background: var(--openidea-bg-toolbar-hover, var(--openidea-bg-hover, rgba(78, 81, 87, 0.9)));
   color: var(--openidea-fg-strong, #ffffff);
 }
 
@@ -83,7 +83,7 @@ body:hover .hud,
   position: absolute;
   left: 3px;
   right: 3px;
-  border-radius: 5px;
+  border-radius: var(--openidea-radius-control, 5px);
   border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.4));
   background: var(--openidea-bg-elevated, #2b2d30);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
@@ -151,7 +151,7 @@ body:hover .hud,
   min-width: 18px;
   text-align: right;
   font-size: 8px;
-  color: var(--openidea-fg-muted, #868a91);
+  color: var(--openidea-fg-faint, var(--openidea-fg-muted, #868a91));
   opacity: 0.85;
 }
 
