@@ -1,3 +1,8 @@
+## 0.3.0
+- 升级至 OpenIDEA Plugin API 1.26（`engines.openidea = "^1.26"`）。
+- 接入 `appearance` API，提供随主题自适应的默认视口颜色。
+- 新增 `CodeGlance Pro: Toggle Region Jump Labels` 浮层命令（`set_font_labels`），支持切换区域快速跳转标签。
+
 ## 0.2.2
 - 适配 OpenIDEA `#9865` 控件主题令牌（`.hud-btn` 保留 `--openidea-bg-elevated` 不透明背景，`.lens-ln` 接入 `--openidea-fg-faint`）。
 

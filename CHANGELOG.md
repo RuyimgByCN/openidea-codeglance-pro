@@ -1,3 +1,8 @@
+## 0.3.0
+- Upgrade to OpenIDEA Plugin API 1.26 (`engines.openidea = "^1.26"`).
+- Add theme-aware default viewport color (`appearance`).
+- Add `CodeGlance Pro: Toggle Region Jump Labels` overlay command (`set_font_labels`).
+
 ## 0.2.2
 - Align minimap overlay controls and Hover Code Lens line numbers with OpenIDEA `#9865` CSS tokens (`--openidea-bg-elevated` on `.hud-btn`, `--openidea-fg-faint` on `.lens-ln`).
 

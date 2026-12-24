@@ -6,8 +6,9 @@
 use openidea_plugin::host::{self, storage};
 use openidea_plugin::views::{View, ViewEvent, Viewport, Views};
 use openidea_plugin::{
-    Context, Error, Event, EventKind, Invocation, Plugin, StatusItem, StatusMenuEntry,
-    register_plugin,
+    Appearance, Context, DecorationColors, DecorationFont, DecorationFontFamily,
+    DecorationFontWeight, Error, Event, EventKind, FontInlineLabel, Invocation, Plugin, Position,
+    StatusItem, StatusMenuEntry, TextEditor, register_plugin,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -15,11 +16,122 @@ use serde_json::Value;
 pub const VIEW: &str = "minimap";
 pub const OVERLAY_LENS: &str = "hover-lens";
 pub const STATUS_ITEM: &str = "codeglance-status";
+pub const REGION_LABEL_SET: &str = "region-jump-labels";
+const MAX_REGION_JUMP_LABELS: usize = 26;
 const OVERRIDE_HIDDEN: &str = "override:hidden";
 const OVERRIDE_CLEAN_MODE: &str = "override:cleanMode";
 const OVERRIDE_HOVER_LENS: &str = "override:showHoverLens";
 const CTX_HIDDEN: &str = "hidden";
 const CTX_LENS_VISIBLE: &str = "lensVisible";
+
+/// Returns a high-contrast default viewport frame color for the given IDE appearance.
+pub fn default_viewport_color_for(appearance: Appearance) -> &'static str {
+    match appearance {
+        Appearance::Light => "#2b63d9",
+        Appearance::Dark => "#589df6",
+    }
+}
+
+fn appearance_name(appearance: Appearance) -> &'static str {
+    match appearance {
+        Appearance::Light => "light",
+        Appearance::Dark => "dark",
+    }
+}
+
+fn region_label_colors(appearance: Appearance) -> DecorationColors {
+    match appearance {
+        Appearance::Light => DecorationColors {
+            foreground: Some("#ffffff".into()),
+            background: Some("#2b63d9".into()),
+        },
+        Appearance::Dark => DecorationColors {
+            foreground: Some("#111317".into()),
+            background: Some("#589df6".into()),
+        },
+    }
+}
+
+fn starts_with_region_keyword(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix('#').map_or(rest, str::trim_start);
+    let Some((prefix, tail)) = rest.split_at_checked(6) else {
+        return false;
+    };
+    if !prefix.eq_ignore_ascii_case("region") {
+        return false;
+    }
+    tail.is_empty()
+        || tail.starts_with(char::is_whitespace)
+        || tail.starts_with(':')
+        || tail.starts_with("*/")
+        || tail.starts_with("-->")
+}
+
+fn is_region_marker_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("//") {
+        let rest = rest.trim_start();
+        if rest.starts_with("MARK:") {
+            return true;
+        }
+        return starts_with_region_keyword(rest);
+    }
+    if let Some(rest) = trimmed.strip_prefix("/*") {
+        return starts_with_region_keyword(rest);
+    }
+    if let Some(rest) = trimmed.strip_prefix("<!--") {
+        return starts_with_region_keyword(rest);
+    }
+    if let Some(rest) = trimmed.strip_prefix('#') {
+        let rest = rest.trim_start();
+        if let Some((prefix, tail)) = rest.split_at_checked(6)
+            && prefix.eq_ignore_ascii_case("region")
+        {
+            return tail.is_empty()
+                || tail.starts_with(char::is_whitespace)
+                || tail.starts_with(':');
+        }
+    }
+    false
+}
+
+/// Scans `text` for region / fold markers and builds up to 26 concise overlay
+/// quick-jump labels (`[A]`..`[Z]`) styled for the current IDE appearance.
+pub fn collect_region_jump_labels(text: &str, appearance: Appearance) -> Vec<FontInlineLabel> {
+    let colors = region_label_colors(appearance);
+    let font = DecorationFont {
+        family: Some(DecorationFontFamily::Ui),
+        size_percent: Some(90),
+        weight: Some(DecorationFontWeight::Semibold),
+        style: None,
+    };
+    let mut labels = Vec::new();
+    for (line_idx, line) in text.lines().enumerate() {
+        if !is_region_marker_line(line) {
+            continue;
+        }
+        let letter = (b'A' + labels.len() as u8) as char;
+        let character = line
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .map(|c| c.len_utf16() as u32)
+            .sum();
+        labels.push(FontInlineLabel {
+            position: Position {
+                line: line_idx as u32,
+                character,
+            },
+            text: format!("[{letter}]"),
+            colors: Some(colors.clone()),
+            font: Some(font.clone()),
+        });
+        if labels.len() >= MAX_REGION_JUMP_LABELS {
+            break;
+        }
+    }
+    labels
+}
 
 /// Normalized plugin configuration sent to the editor panel web view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -52,7 +164,7 @@ impl Default for MinimapConfig {
             render_mode: "syntax".into(),
             viewport_style: "shaded".into(),
             use_custom_viewport_color: false,
-            viewport_color: "#3574f0".into(),
+            viewport_color: default_viewport_color_for(Appearance::Light).into(),
             show_hover_lens: true,
             hover_lens_style: "overlay".into(),
             hover_lens_lines: 9,
@@ -109,10 +221,11 @@ impl MinimapConfig {
             .unwrap_or_else(|| host::setting_bool("cleanMode").unwrap_or(d.clean_mode));
         let show_hover_lens = storage_bool(OVERRIDE_HOVER_LENS)
             .unwrap_or_else(|| host::setting_bool("showHoverLens").unwrap_or(d.show_hover_lens));
+        let default_viewport_color = default_viewport_color_for(host::appearance());
         let viewport_color = host::setting_string("viewportColor")
             .as_deref()
             .and_then(valid_hex_color)
-            .unwrap_or(d.viewport_color);
+            .unwrap_or_else(|| default_viewport_color.to_owned());
         Self {
             enabled,
             pixels_per_line: setting_u32("pixelsPerLine", 2, 4, d.pixels_per_line),
@@ -200,8 +313,9 @@ fn refresh_status_menu(config: &MinimapConfig) {
     let _ = host::set_status_item_menu(STATUS_ITEM, &item, &entries);
 }
 
-fn sync_context_and_broadcast_for(editor: Option<openidea_plugin::TextEditor>) -> MinimapConfig {
+fn sync_context_and_broadcast_for(editor: Option<TextEditor>) -> MinimapConfig {
     let config = MinimapConfig::load();
+    let appearance = appearance_name(host::appearance());
     let _ = host::set_context(CTX_HIDDEN, !config.enabled);
     if !config.enabled || !config.show_hover_lens || config.hover_lens_style != "overlay" {
         let _ = host::set_context(CTX_LENS_VISIBLE, false);
@@ -209,7 +323,11 @@ fn sync_context_and_broadcast_for(editor: Option<openidea_plugin::TextEditor>) -
     let visible_lines = editor
         .and_then(|ed| ed.visible_lines().ok().flatten())
         .map(|(first, last)| [first, last]);
-    let mut payload = serde_json::json!({ "op": "config", "config": config });
+    let mut payload = serde_json::json!({
+        "op": "config",
+        "config": config,
+        "appearance": appearance,
+    });
     if let Some(range) = visible_lines {
         payload["visibleLines"] = serde_json::json!(range);
     }
@@ -250,10 +368,39 @@ fn clear_overrides_for_changed_keys(data: &str) {
 }
 
 #[derive(Default)]
-pub struct CodeGlancePro;
+pub struct CodeGlancePro {
+    region_labels_active: bool,
+}
 
 impl CodeGlancePro {
-    fn dispatch(&mut self, id: &str) -> Result<Option<String>, Error> {
+    fn toggle_region_jump_labels(
+        &mut self,
+        editor: Option<TextEditor>,
+    ) -> Result<Option<String>, Error> {
+        if self.region_labels_active {
+            host::clear_decorations(REGION_LABEL_SET)?;
+            self.region_labels_active = false;
+            return Ok(Some("CodeGlance Pro: Region jump labels cleared".into()));
+        }
+        let Some(editor) = editor else {
+            return Ok(Some(
+                "CodeGlance Pro: No active editor for region jump labels".into(),
+            ));
+        };
+        let doc = editor.document()?;
+        let labels = collect_region_jump_labels(&doc.text, host::appearance());
+        if labels.is_empty() {
+            return Ok(Some("CodeGlance Pro: No region markers found".into()));
+        }
+        host::set_font_labels(&editor.path(), REGION_LABEL_SET, &labels)?;
+        self.region_labels_active = true;
+        Ok(Some(format!(
+            "CodeGlance Pro: Region jump labels shown ({})",
+            labels.len()
+        )))
+    }
+
+    fn dispatch(&mut self, id: &str, editor: Option<TextEditor>) -> Result<Option<String>, Error> {
         let current = MinimapConfig::load();
         match id {
             "toggle" => {
@@ -283,6 +430,7 @@ impl CodeGlancePro {
                     "CodeGlance Pro: Hover Code Lens off".into()
                 }))
             }
+            "toggle-region-jump-labels" => self.toggle_region_jump_labels(editor),
             "open-settings" => {
                 host::open_settings(None)?;
                 Ok(None)
@@ -303,10 +451,10 @@ impl Plugin for CodeGlancePro {
     fn run_command(
         &mut self,
         id: &str,
-        _ctx: &Invocation,
+        ctx: &Invocation,
         _arg: Option<&str>,
     ) -> Result<Option<String>, Error> {
-        self.dispatch(id)
+        self.dispatch(id, ctx.editor())
     }
 
     fn handle_events(&mut self, events: &[Event], _ctx: &Invocation) {
@@ -354,8 +502,14 @@ impl Views for CodeGlancePro {
                 sync_context_and_broadcast_for(ctx.editor());
                 Ok(())
             }
-            Some(op @ ("toggle" | "toggle-clean" | "toggle-hover-lens" | "open-settings")) => {
-                self.dispatch(op)?;
+            Some(
+                op @ ("toggle"
+                | "toggle-clean"
+                | "toggle-hover-lens"
+                | "toggle-region-jump-labels"
+                | "open-settings"),
+            ) => {
+                self.dispatch(op, ctx.editor())?;
                 Ok(())
             }
             Some("lens-show") => {
@@ -414,13 +568,112 @@ mod tests {
     fn invalid_viewport_color_falls_back_to_default() {
         let host = install_host();
         host.set_setting("viewportColor", "\"not-a-color\"");
-        assert_eq!(MinimapConfig::load().viewport_color, "#3574f0");
+        assert_eq!(
+            MinimapConfig::load().viewport_color,
+            default_viewport_color_for(Appearance::Light)
+        );
+    }
+
+    #[test]
+    fn appearance_controls_default_viewport_color_and_preserves_custom_override() {
+        let host = install_host();
+        host.set_appearance(Appearance::Light);
+        assert_eq!(
+            MinimapConfig::load().viewport_color,
+            default_viewport_color_for(Appearance::Light)
+        );
+
+        host.set_appearance(Appearance::Dark);
+        assert_eq!(
+            MinimapConfig::load().viewport_color,
+            default_viewport_color_for(Appearance::Dark)
+        );
+        assert_ne!(
+            default_viewport_color_for(Appearance::Light),
+            default_viewport_color_for(Appearance::Dark)
+        );
+
+        let mut plugin = CodeGlancePro::default();
+        plugin
+            .activate(&host.context("ruyimg.codeglance-pro"))
+            .unwrap();
+        let (_, last) = host.view_messages().last().unwrap().clone();
+        let payload: Value = serde_json::from_str(&last).unwrap();
+        assert_eq!(payload["appearance"], "dark");
+
+        // Custom viewportColor overrides the theme-aware default in both themes.
+        host.set_setting("viewportColor", "\"#ff5500\"");
+        assert_eq!(MinimapConfig::load().viewport_color, "#ff5500");
+        host.set_appearance(Appearance::Light);
+        assert_eq!(MinimapConfig::load().viewport_color, "#ff5500");
+    }
+
+    #[test]
+    fn toggle_region_jump_labels_sets_and_clears_font_labels() {
+        let host = MockHost::install()
+            .with_capabilities(&["editor.read", "storage", "events", "project.read"]);
+        host.set_project_root(Some("/proj"));
+        host.set_appearance(Appearance::Dark);
+        let source = "\
+// region Setup
+fn init() {}
+  #region Parsing
+fn parse() {}
+// MARK: - Rendering
+fn render() {}
+/* region Cleanup */
+fn cleanup() {}
+// endregion
+";
+        host.open_editor("/proj/src/lib.rs", "rust", source, &[]);
+        let mut plugin = CodeGlancePro::default();
+
+        let shown = plugin
+            .run_command("toggle-region-jump-labels", &host.invocation(), None)
+            .unwrap();
+        assert_eq!(
+            shown.as_deref(),
+            Some("CodeGlance Pro: Region jump labels shown (4)")
+        );
+
+        let labels_map = host.font_labels();
+        let labels = labels_map
+            .get(&(REGION_LABEL_SET.into(), "/proj/src/lib.rs".into()))
+            .expect("expected region jump labels to be set");
+        assert_eq!(labels.len(), 4);
+        assert_eq!(labels[0].text, "[A]");
+        assert_eq!(labels[0].position, Position { line: 0, character: 0 });
+        assert_eq!(labels[1].text, "[B]");
+        assert_eq!(labels[1].position, Position { line: 2, character: 2 });
+        assert_eq!(labels[2].text, "[C]");
+        assert_eq!(labels[2].position, Position { line: 4, character: 0 });
+        assert_eq!(labels[3].text, "[D]");
+        assert_eq!(labels[3].position, Position { line: 6, character: 0 });
+        assert_eq!(labels[0].colors, Some(region_label_colors(Appearance::Dark)));
+        assert_eq!(
+            labels[0].font,
+            Some(DecorationFont {
+                family: Some(DecorationFontFamily::Ui),
+                size_percent: Some(90),
+                weight: Some(DecorationFontWeight::Semibold),
+                style: None,
+            })
+        );
+
+        let cleared = plugin
+            .run_command("toggle-region-jump-labels", &host.invocation(), None)
+            .unwrap();
+        assert_eq!(
+            cleared.as_deref(),
+            Some("CodeGlance Pro: Region jump labels cleared")
+        );
+        assert!(host.font_labels().is_empty());
     }
 
     #[test]
     fn toggle_commands_update_context_storage_and_view_messages() {
         let host = install_host();
-        let mut plugin = CodeGlancePro;
+        let mut plugin = CodeGlancePro::default();
         plugin
             .activate(&host.context("ruyimg.codeglance-pro"))
             .unwrap();
@@ -464,7 +717,7 @@ mod tests {
     #[test]
     fn lens_overlay_messages_toggle_context_and_forward_payload() {
         let host = install_host();
-        let mut plugin = CodeGlancePro;
+        let mut plugin = CodeGlancePro::default();
         plugin
             .activate(&host.context("ruyimg.codeglance-pro"))
             .unwrap();
@@ -503,7 +756,7 @@ mod tests {
     #[test]
     fn settings_changed_clears_matching_override_and_ready_syncs_config() {
         let host = install_host();
-        let mut plugin = CodeGlancePro;
+        let mut plugin = CodeGlancePro::default();
         plugin
             .run_command("toggle", &host.invocation(), None)
             .unwrap();
@@ -538,7 +791,7 @@ mod tests {
     fn ready_forwards_visible_lines_when_editor_present() {
         let host = install_host();
         host.open_editor("/proj/src/lib.rs", "rust", "line1\nline2\nline3\nline4\n", &[]);
-        let mut plugin = CodeGlancePro;
+        let mut plugin = CodeGlancePro::default();
         plugin
             .handle(
                 VIEW,

@@ -1,15 +1,15 @@
 id = "ruyimg.codeglance-pro"
 name = "CodeGlance Pro"
-version = "0.2.2"
+version = "0.3.0"
 description = "CodeGlance Pro-style editor minimap for OpenIDEA with syntax overview, floating wide Hover Code Lens, region markers, folding/soft-wrap sync, VCS/problem markers, and quick toggles."
 description-file = "DESCRIPTION.md"
 authors = ["ruyimg"]
 homepage = "https://github.com/RuyimgByCN/openidea-codeglance-pro"
 license = "Apache-2.0"
-change-notes = "0.2.2 — Align minimap overlay controls and Hover Code Lens line numbers with OpenIDEA `#9865` CSS tokens (`--openidea-bg-elevated` on `.hud-btn`, `--openidea-fg-faint` on `.lens-ln`)."
+change-notes = "0.3.0 — Upgrade to OpenIDEA Plugin API 1.26: theme-aware default viewport color (`appearance`) and `CodeGlance Pro: Toggle Region Jump Labels` overlay command (`set_font_labels`)."
 change-notes-file = "CHANGELOG.md"
 categories = ["tools"]
-engines.openidea = "^1.21"
+engines.openidea = "^1.26"
 wasm = "dist/plugin.wasm"
 icon = "icons/icon.svg"
 icon-dark = "icons/icon_dark.svg"
@@ -17,11 +17,13 @@ activation = ["on-view:minimap", "on-view:hover-lens", "on-command:*", "on-event
 
 [capabilities]
 required = ["editor.read", "storage", "events"]
+optional = ["project.read"]
 
 [capabilities.reasons]
 "editor.read" = "Reads the active editor's text, syntax/semantic highlights, folds, soft-wrap layout, problems, selections, and VCS changes to render the minimap and Hover Code Lens."
 "storage" = "Persists quick-toggle overrides (minimap visibility, Clean Mode, Hover Code Lens) across IDE sessions."
 "events" = "Listens for Settings changes to update the minimap configuration live without restarting."
+"project.read" = "Places optional inline quick-jump labels on region markers in the active editor when toggling Region Jump Labels."
 
 [[contributes.editorPanels]]
 id = "minimap"
@@ -60,6 +62,11 @@ category = "CodeGlance Pro"
 [[contributes.commands]]
 id = "toggle-hover-lens"
 title = "CodeGlance Pro: Toggle Hover Code Lens"
+category = "CodeGlance Pro"
+
+[[contributes.commands]]
+id = "toggle-region-jump-labels"
+title = "CodeGlance Pro: Toggle Region Jump Labels"
 category = "CodeGlance Pro"
 
 [[contributes.commands]]
